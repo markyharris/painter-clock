@@ -135,6 +135,22 @@
 # the cadence now holds with headroom to spare,
 # TICK_MS 100 is a separate later step.
 #
+# v32 (Nov 26, 2026) - 10 FPS. Mark's verdict on
+# v31: "noticeably better" - the viper twins are
+# live on the board and the cadence holds. So the
+# headroom gets spent the way v31's note promised:
+# TICK_MS 200 -> 100, nothing else changes. The
+# per-frame step halves with it - worst 2.25 deg
+# of bank, 0.75 of pitch, measured on the data -
+# and the +-0.3 s smoothing window now spans six
+# frames instead of three, so the corners ease
+# over more, smaller steps. The risk is the one
+# v29.1 taught: show() alone is ~40 ms of the
+# 100 ms bucket, so compose has ~60 ms before
+# frames start slipping; if the bench shows slip,
+# the fallback is 150 ms (worst 3.4 deg of bank),
+# still a third finer than v31.
+#
 # THE GAUGE (the videos' instrument, at clock scale):
 # black bezel (r=237, grey rim line, four screws at the
 # diagonals), glass r=192. The ball is drawn per frame
@@ -194,8 +210,9 @@ TICK_SECONDS = True
 # sleep treatment still snaps on the minute.
 # 200 (v29.1, with hand) -> 500 (v29.2) -> 250
 # (v29.4, hand off) -> 200 (v29.6, hand off, full
-# rate) - see the header notes.
-TICK_MS = 200
+# rate) -> 100 (v32, viper headroom) - see the
+# header notes.
+TICK_MS = 100
 
 # v29.3 DIAGNOSTIC: no second hand on the day face -
 # see the header note. The drawing code stays; flip
