@@ -52,6 +52,20 @@
 # ascent/descent are the strike's line box measured from
 # its own glyphs, so every strip of a strike is exactly
 # ascent+descent tall and shares one baseline.
+#
+# v31 (Nov 26, 2026) - VIPER for draw(): the attitude
+# face draws its date through draw() every frame, so
+# draw()'s per-pixel blend loop - a _blend call per
+# covered pixel - is per-frame work there, not the
+# once-per-boot cost the boot screens pay. draw() now
+# has a viper twin for its row blend (same _blend
+# math, in place, no scratch segment), probe-checked
+# at import against _blend exactly the way attface's
+# stamp twin is; any failure leaves the original loop
+# running. The twin only takes glyphs that start on
+# the canvas (gx >= 0 - every real caller); a glyph
+# clipped at the left edge keeps the legacy loop,
+# behaviour for behaviour.
 import binascii
 
 import fontdata
@@ -81,6 +95,86 @@ def _blend(ink, bg, cov):
          + ((bg >> 5) & 63) * (15 - cov) + 7) // 15
     b = ((ink & 31) * cov + (bg & 31) * (15 - cov) + 7) // 15
     return (r << 11) | (g << 5) | b
+
+
+# v31: draw()'s row blend, compiled - see the header
+# note. _blend_row_vp blends glyph pixels [0, ncx) of
+# one row in place: pixel cx sits at buf offset
+# off0 + cx*2, its coverage is nibble nrow + cx of
+# the glyph data. Probe-called at import on a
+# synthetic 4-pixel row and checked against _blend;
+# any mismatch, compile failure or missing emitter
+# leaves _ROW_VP None and draw() runs its original
+# loop. Under the desk harness there is no
+# micropython module, so the twin never exists
+# there and the tests exercise the Python loop.
+_ROW_VP = None
+try:
+    import micropython
+
+    @micropython.viper
+    def _blend_row_vp(buf, data, off0: int, nrow: int,
+                      ncx: int, ink: int):
+        b = ptr8(buf)
+        d = ptr8(data)
+        ir: int = (ink >> 11) & 31
+        ig: int = (ink >> 5) & 63
+        ib: int = ink & 31
+        cx: int = 0
+        while cx < ncx:
+            nib: int = nrow + cx
+            byte: int = d[nib >> 1]
+            cov: int = 0
+            if nib & 1:
+                cov = byte & 15
+            else:
+                cov = byte >> 4
+            if cov:
+                so: int = off0 + cx * 2
+                bg: int = b[so] | (b[so + 1] << 8)
+                rr: int = (ir * cov
+                           + ((bg >> 11) & 31) * (15 - cov)
+                           + 7) // 15
+                gg: int = (ig * cov
+                           + ((bg >> 5) & 63) * (15 - cov)
+                           + 7) // 15
+                bb: int = (ib * cov
+                           + (bg & 31) * (15 - cov)
+                           + 7) // 15
+                out: int = (rr << 11) | (gg << 5) | bb
+                b[so] = out & 0xFF
+                b[so + 1] = (out >> 8) & 0xFF
+            cx += 1
+
+    _probe_buf = bytearray(8)
+    _probe_ink = 0xF800
+    _probe_bg = (0x0000, 0xFFFF, 0x7BEF, 0x4208)
+    _probe_cov = (15, 8, 0, 3)
+    for _i in range(4):
+        _probe_buf[_i * 2] = _probe_bg[_i] & 0xFF
+        _probe_buf[_i * 2 + 1] = (_probe_bg[_i] >> 8) & 0xFF
+    _blend_row_vp(_probe_buf, bytes((0xF8, 0x03)), 0, 0, 4,
+                  _probe_ink)
+    _probe_ok = True
+    for _i in range(4):
+        _got = _probe_buf[_i * 2] \
+            | (_probe_buf[_i * 2 + 1] << 8)
+        if _probe_cov[_i]:
+            _want = _blend(_probe_ink, _probe_bg[_i],
+                           _probe_cov[_i])
+        else:
+            _want = _probe_bg[_i]
+        if _got != _want:
+            _probe_ok = False
+    if _probe_ok:
+        _ROW_VP = _blend_row_vp
+        print("smoothfont: viper row blend active")
+    else:
+        print("smoothfont: viper probe mismatch - "
+              "python blend")
+except Exception as _exc:
+    print("smoothfont: viper blend unavailable:", _exc)
+    _ROW_VP = None
 
 
 def _strike(name):
@@ -229,6 +323,14 @@ def draw(canvas, s, cx, cap_y, name, ink):
                     if y < 0 or y > 479:
                         continue
                     nrow = nib0 + r * gw
+                    if _ROW_VP is not None and gx >= 0:
+                        # v31: the compiled row blend, in
+                        # place - identical math to the
+                        # loop below (which the gx < 0
+                        # clip case still uses).
+                        _ROW_VP(buf, data, (y * 480 + gx) * 2,
+                                nrow, x1 - gx, ink)
+                        continue
                     do = (y * 480 + x0) * 2
                     seg = bytearray(buf[do:do + (x1 - x0) * 2])
                     for cx in range(x0 - gx, x1 - gx):

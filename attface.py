@@ -111,6 +111,30 @@
 # even handless, the fallback is RATE 1.0 at
 # 250 ms (5.5 deg, rounded).
 #
+# v31 (Nov 26, 2026) - VIPER. Mark came back to the
+# Nov 23 middle path: compile the attitude face's
+# per-pixel Python loops with @micropython.viper
+# instead of rewriting the clock in C++. Nothing
+# about the picture changes - same TICK_MS 200,
+# same RATE, same smoothing; only the cost of two
+# loops and one overhead falls:
+#   * the bezel-label stamp (the whole 176x43 box
+#     walked per frame, a _blend per covered pixel)
+#     gets a viper twin blending in place;
+#   * the date's smoothfont.draw blending gets the
+#     same treatment in smoothfont.py;
+#   * _poly no longer re-enumerates the canvas's
+#     band windows on every call (~80 calls a
+#     frame, four FrameBuffer constructions each) -
+#     they are built once per canvas and reused.
+# Each viper twin is probe-called at import on a
+# synthetic case and checked against the Python
+# math; any mismatch, compile failure or missing
+# emitter leaves the Python loop running, exactly
+# the v29.6 behaviour. One variable at a time: if
+# the cadence now holds with headroom to spare,
+# TICK_MS 100 is a separate later step.
+#
 # THE GAUGE (the videos' instrument, at clock scale):
 # black bezel (r=237, grey rim line, four screws at the
 # diagonals), glass r=192. The ball is drawn per frame
@@ -364,10 +388,27 @@ def _fade(local_t, dur):
 
 # --- drawing helpers (band-limited, the classic's pattern) ---
 
+_wins_key = None       # the canvas _wins was built for
+_wins = None           # (wins, bh) for _wins_key
+
+
 def _bands(fb):
+    """The canvas's band windows and band height,
+    built once per canvas and reused (v31): _poly
+    used to re-enumerate them - four FrameBuffer
+    constructions - on every one of the ~80 polygon
+    calls in a frame. The windows view the canvas's
+    buffer, whose identity never changes, so the
+    cache is keyed on the canvas itself; a different
+    canvas (the dial, at layer render) rebuilds."""
+    global _wins_key, _wins
+    if _wins_key is fb:
+        return _wins
     wins = list(fb.band_windows())
     bh = wins[1][1] - wins[0][1] if len(wins) > 1 else 480
-    return wins, bh
+    _wins_key = fb
+    _wins = (wins, bh)
+    return _wins
 
 
 def _poly(fb, coords, colour):
@@ -599,14 +640,109 @@ def _label(name):
     return hit
 
 
+# v31: the stamp loop, compiled. _stamp_label's loop
+# is the face's purest per-pixel Python work - the
+# whole label box walked every frame the name is up,
+# a _blend call per covered pixel. The viper twin is
+# a line-for-line transcription onto ptr8, blending
+# in place with smoothfont._blend's exact math. It
+# is probe-called at import on a synthetic 4-pixel
+# box and checked against _blend: any mismatch,
+# compile failure or missing emitter leaves
+# _STAMP_VP None and the Python loop runs - the
+# v29.6 behaviour, unchanged. Under the desk harness
+# there is no micropython module, so the twin never
+# exists there and the tests exercise the Python
+# loop; the board's probe is what vouches for the
+# twin, and the bench eye for the frame rate.
+_STAMP_VP = None
+try:
+    import micropython
+
+    @micropython.viper
+    def _stamp_vp(buf, data, x0: int, y0: int, w: int,
+                  h: int, ink: int):
+        b = ptr8(buf)
+        d = ptr8(data)
+        ir: int = (ink >> 11) & 31
+        ig: int = (ink >> 5) & 63
+        ib: int = ink & 31
+        r: int = 0
+        while r < h:
+            rowbase: int = ((y0 + r) * 480 + x0) * 2
+            nrow: int = r * w
+            cx: int = 0
+            while cx < w:
+                nib: int = nrow + cx
+                byte: int = d[nib >> 1]
+                cov: int = 0
+                if nib & 1:
+                    cov = byte & 15
+                else:
+                    cov = byte >> 4
+                if cov:
+                    so: int = rowbase + cx * 2
+                    bg: int = b[so] | (b[so + 1] << 8)
+                    rr: int = (ir * cov
+                               + ((bg >> 11) & 31) * (15 - cov)
+                               + 7) // 15
+                    gg: int = (ig * cov
+                               + ((bg >> 5) & 63) * (15 - cov)
+                               + 7) // 15
+                    bb: int = (ib * cov
+                               + (bg & 31) * (15 - cov)
+                               + 7) // 15
+                    out: int = (rr << 11) | (gg << 5) | bb
+                    b[so] = out & 0xFF
+                    b[so + 1] = (out >> 8) & 0xFF
+                cx += 1
+            r += 1
+
+    _probe_buf = bytearray(8)
+    _probe_ink = 0xF800
+    _probe_bg = (0x0000, 0xFFFF, 0x7BEF, 0x4208)
+    _probe_cov = (15, 8, 0, 3)
+    for _i in range(4):
+        _probe_buf[_i * 2] = _probe_bg[_i] & 0xFF
+        _probe_buf[_i * 2 + 1] = (_probe_bg[_i] >> 8) & 0xFF
+    _stamp_vp(_probe_buf, bytes((0xF8, 0x03)), 0, 0, 4, 1,
+              _probe_ink)
+    _probe_ok = True
+    for _i in range(4):
+        _got = _probe_buf[_i * 2] \
+            | (_probe_buf[_i * 2 + 1] << 8)
+        if _probe_cov[_i]:
+            _want = smoothfont._blend(_probe_ink,
+                                      _probe_bg[_i],
+                                      _probe_cov[_i])
+        else:
+            _want = _probe_bg[_i]
+        if _got != _want:
+            _probe_ok = False
+    if _probe_ok:
+        _STAMP_VP = _stamp_vp
+        print("attface: viper label stamp active")
+    else:
+        print("attface: viper stamp probe mismatch - "
+              "python stamp")
+except Exception as _exc:
+    print("attface: viper stamp unavailable:", _exc)
+    _STAMP_VP = None
+
+
 def _stamp_label(canvas, name, ink):
     """Blend the maneuver's name onto the bezel through
     its coverage mask - smoothfont.draw's pattern: per
     row, the canvas segment is read, the covered pixels
     blended in a scratch bytearray, and the segment
     written back as ONE slice. Zero per-byte writes
-    into the frame buffer."""
+    into the frame buffer. v31: when the viper twin
+    passed its import probe, it does the same blend
+    in place, compiled - the picture is identical."""
     x0, y0, w, h, data = _label(name)
+    if _STAMP_VP is not None:
+        _STAMP_VP(canvas.buf, data, x0, y0, w, h, ink)
+        return
     buf = canvas.buf
     for r in range(h):
         do = ((y0 + r) * 480 + x0) * 2
