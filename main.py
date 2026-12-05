@@ -256,6 +256,22 @@ def _apply_sleep(show, cfg):
                    mins(cfg.get("sleep_end", "06:00")))
 
 
+def _panel_level(cfg, night):
+    """The panel backlight level for the current state (v33):
+    the config brightness, scaled by the night_brightness
+    percent while the sleep window owns the display. A
+    positive percent never rounds down to a dark panel -
+    1 is the floor; 0 percent is the owner's explicit
+    fully-dark choice."""
+    level = cfg.get("brightness", 255)
+    if night:
+        pct = cfg.get("night_brightness", 100)
+        level = level * pct // 100
+        if pct > 0 and level < 1:
+            level = 1
+    return level
+
+
 def _apply_cuckoo(show, cfg):
     """Hand the config's cuckoo switch to the show (v20): the
     hourly ritual can be silenced in admin without code."""
@@ -421,6 +437,9 @@ def main():
                             # None forces its next frame
     night_now = False       # the current frame's sleep state,
                             # for the non-painter compose below
+    panel_now = None        # the backlight level last applied
+                            # (v33); None forces the loop's
+                            # first pass to set it true
     last_active_ms = boot_ms
     last_housekeep = boot_ms
     last_sleep_ms = boot_ms  # last frame composed while asleep
@@ -436,6 +455,16 @@ def main():
         now_ms = time.ticks_ms()
         loc = timekeep.now_tuple()
         total = loc[3] * 60 + loc[4]
+
+        # The panel light follows the sleep state (v33):
+        # night_brightness percent of normal in the window,
+        # restored on waking. Checked every pass, so a
+        # boundary crossing lands within a loop of the
+        # minute that flips it.
+        want = _panel_level(cfg, show.sleeping_at(total))
+        if want != panel_now:
+            panel_now = want
+            display.set_backlight(want)
 
         # Compose a frame when: he is awake (the standing rock
         # and breathing animate him between shows - v10), a show
@@ -550,7 +579,9 @@ def main():
             app["config"] = cfg
             _apply_sleep(show, cfg)
             _apply_cuckoo(show, cfg)
-            display.set_backlight(cfg["brightness"])
+            panel_now = _panel_level(cfg,
+                                     show.sleeping_at(total))
+            display.set_backlight(panel_now)
             if cfg.get("show_date", True) != date_now:
                 # date toggled: the painter draws it per frame,
                 # so this is just the flag - the next composed

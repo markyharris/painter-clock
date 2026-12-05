@@ -253,7 +253,12 @@ face — and picking a face by hand restarts the interval.
   goes dark: he lies down — pillow, blanket, cap off on the floor —
   and breathes slowly while Z's drift up. The hands keep time,
   snapping to pale ink once a minute; there are no shows, no
-  routines and no cuckoo until morning.
+  routines and no cuckoo until morning. The **Night brightness**
+  setting (in the admin page's Sleep section) also dims the
+  panel's own light in those hours, as a percent of the normal
+  Brightness — at 1–2% the scene is a faint ghost and the glow
+  that lights the room is gone. Normal brightness returns on
+  its own in the morning.
 
 ## 7. The admin page
 
@@ -273,8 +278,10 @@ a small auto-refreshing page once the clock is back.
 - **Face rotation** — §5.
 - **Painter Clock** — the **Frost** and **Backlight** sliders, the
   cuckoo switch, and the idle-life Try-it buttons (§6).
-- **Sleep** — the lights-out switch and the from/to times
-  (HH:MM, 24-hour).
+- **Sleep** — the lights-out switch, the from/to times
+  (HH:MM, 24-hour), and the **Night brightness** slider — the
+  panel light during those hours, as a percent of the normal
+  Brightness (100 = unchanged).
 - **Update** — the update status and **Update now** (§9).
 - **System** — **Restart**, and the rehoming instructions (§8).
 

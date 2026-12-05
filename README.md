@@ -65,6 +65,9 @@ face has a dark night treatment during sleep hours.
   and Wi-Fi credentials are never touched by an update.
 - **Sleep** — during the hours you set, the room goes dark, the
   painter lies down, and the hands snap to pale ink once a minute.
+  A **Night brightness** setting dims the panel's own light in
+  those hours, as a percent of the normal brightness — at 1–2%
+  the night scene is a faint ghost and the room glow is gone.
 
 ## Hardware in brief
 

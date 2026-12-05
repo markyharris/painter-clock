@@ -20,7 +20,9 @@
 # metar_airport (the METAR analog face's station; v28), and the
 # sleep keys - sleep_enabled / sleep_start / sleep_end, whose
 # behaviour (lights out, he lies down, the hands snap pale;
-# SPEC Nov 13 addendum) landed in v15. cuckoo_enabled (v20)
+# SPEC Nov 13 addendum) landed in v15, and night_brightness
+# (v33 - the panel backlight in the window, as a percent of
+# the normal brightness). cuckoo_enabled (v20)
 # silences the hourly cuckoo ritual without code.
 # rotate_enabled / rotate_minutes / rotate_faces (v29.1)
 # rotate the face on a timer while the clock is awake -
@@ -101,6 +103,11 @@ DEFAULT_CONFIG = {
     "sleep_enabled": False,  # lights-out hours (v15 behaviour)
     "sleep_start": "22:00",
     "sleep_end": "06:00",
+    # Night brightness (v33): the panel backlight during the
+    # sleep window, as a percent of the normal brightness.
+    # 100 = unchanged (the pre-v33 behaviour); 1-2 leaves a
+    # faint ghost of the night scene, the room glow gone.
+    "night_brightness": 100,
 }
 
 FACES = ("painter", "classic", "digital", "metar", "attitude")
@@ -315,6 +322,11 @@ Lights out - he sleeps</label> from
 <input name="sleep_end" size="5" value="%s"> (HH:MM, 24h)<br>
 <i>In those hours the room goes dark and he lies down to
 sleep; the hands keep time in pale ink.</i></p>
+%s
+<p><i>Night brightness is the panel's own light during
+those hours, as a percent of the normal Brightness above.
+At 1 or 2 the night scene is a faint ghost and the glow
+that lights the room is gone.</i></p>
 </fieldset>
 </form>
 <fieldset class="sec-update"><legend>Update</legend>
@@ -353,7 +365,11 @@ This clock is a tribute, built with admiration.</i></p>
         "checked" if cfg.get("cuckoo_enabled", True) else "",
         _tryit_buttons(),
         "checked" if cfg["sleep_enabled"] else "",
-        cfg["sleep_start"], cfg["sleep_end"], upd)
+        cfg["sleep_start"], cfg["sleep_end"],
+        _slider("night_brightness",
+                "Night brightness (% of normal):", 100,
+                cfg.get("night_brightness", 100)),
+        upd)
 
 
 def _refresh_page(verb, delay):
@@ -487,6 +503,17 @@ def step(app):
                 cfg["sleep_start"] = form["sleep_start"]
             if _valid_hhmm(form.get("sleep_end", "")):
                 cfg["sleep_end"] = form["sleep_end"]
+            try:
+                nb = int(form.get("night_brightness",
+                                  cfg.get("night_brightness",
+                                          100)))
+                if nb < 0:
+                    nb = 0
+                if nb > 100:
+                    nb = 100
+                cfg["night_brightness"] = nb
+            except ValueError:
+                pass
             save_config(cfg)
             app["changed"] = True
             _send_page(conn, app, "Settings saved." + note)
